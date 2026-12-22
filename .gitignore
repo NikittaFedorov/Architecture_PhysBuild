@@ -1,2 +1,4 @@
 bin/
 obj/
+/src/Store/store.db*
+/src/Store/store.duckdb*
