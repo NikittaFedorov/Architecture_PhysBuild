@@ -1,18 +1,22 @@
 var builder = WebApplication.CreateBuilder(args);
 string[] dependencies = ["Store", "Analyze"];
 
-// take it from appsetting.json
 foreach (string service in dependencies)
 {
-    string configurationKey = $"Services:{service}:BaseUrl";
-    var baseAddress = new Uri(builder.Configuration[configurationKey]
-        ?? throw new InvalidOperationException($"Missing configuration: {configurationKey}"));
+    var config = builder.Configuration.GetSection($"Services:{service}");
+    var baseAddress = new Uri(config["BaseUrl"]
+        ?? throw new InvalidOperationException($"Missing configuration: {config.Path}:BaseUrl"));
 
-    // here IHttpClientFactory is registered
+    int timeoutSeconds = config.GetValue<int>("TimeoutSeconds");
+    if (timeoutSeconds <= 0 || timeoutSeconds > int.MaxValue / 1000)
+    {
+        throw new InvalidOperationException($"{config.Path}:TimeoutSeconds is outside the supported range.");
+    }
+
     builder.Services.AddHttpClient(service, client =>
     {
         client.BaseAddress = baseAddress;
-        client.Timeout = TimeSpan.FromSeconds(2);
+        client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
     });
 }
 

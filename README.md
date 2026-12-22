@@ -29,6 +29,14 @@ curl -i http://127.0.0.1:10001/health
 curl -i http://127.0.0.1:10002/health
 ```
 
+Gateway по умолчанию ждёт ответ каждого сервиса до 2 секунд. Таймауты можно задать отдельно:
+
+```bash
+dotnet run --project src/Gateway -- \
+  --Services:Store:TimeoutSeconds 3 \
+  --Services:Analyze:TimeoutSeconds 4
+```
+
 ## Запуск на других сокетах
 
 
@@ -151,3 +159,69 @@ Store по умолчанию принимает файл до 5120 КиБ и т
 ```bash
 dotnet run --project src/Store -- --Store:MaxFileSizeKiB 2048 --Store:MaxRequestBodySizeKiB 3072
 ```
+
+## Analyze
+
+Analyze проверяет файлы из Store и хранит один отчёт на сдачу.
+
+### API
+
+Базовый адрес - `http://127.0.0.1:10002`. В путях ниже `submissionId` - числовой номер сдачи, который возвращает Store.
+
+- **`GET /health`** - проверяет, что Analyze отвечает. Возвращает `200 OK` и JSON `{"service":"Analyze","status":"ok"}`.
+
+- **`POST /reports/{submissionId}`** - запускает проверку. Номер сдачи передаётся в пути, тело запроса пустое.
+  - `200 OK` - возвращает сохранённый отчёт. Если отчёта ещё нет, Analyze скачивает файл через `GET /submissions/{submissionId}/artifact` в Store, проверяет его и сохраняет результат.
+  - `404 Not Found` - Store не нашёл сдачу с таким номером.
+  - `503 Service Unavailable` - Analyze не смог скачать файл, например Store недоступен или истёк таймаут.
+
+- **`GET /reports/{submissionId}`** - читает отчёт из базы Analyze.
+  - `200 OK` - возвращает сохранённый отчёт.
+  - `404 Not Found` - для этой сдачи ещё нет отчёта.
+
+При необработанной ошибке сервера, например при сбое базы отчётов, возможен `500 Internal Server Error`.
+
+### Проверка файла и формат отчёта
+
+Файл с расширением `.zip` проходит проверку, если архив открывается и содержит хотя бы один файл ненулевого размера. Для остальных файлов достаточно одного байта. Код из сдачи не запускается.
+
+Пример отчёта для непустого файла:
+
+```json
+{
+  "submissionId": 1,
+  "success": true,
+  "details": "The file is not empty.",
+  "status": "passed"
+}
+```
+
+`success` и `status` показывают результат проверки, а `details` объясняет его. Если файл не прошёл проверку, API всё равно возвращает `200 OK` с отчётом, в котором `success: false` и `status: "failed"`.
+
+### Пример запросов для сдачи №1
+
+```bash
+curl -X POST http://127.0.0.1:10002/reports/1
+curl http://127.0.0.1:10002/reports/1
+```
+
+### Подключение к Store
+
+По умолчанию Analyze скачивает файлы из Store на `http://127.0.0.1:10001` и ждёт до 5 секунд. Адрес задаётся в `Analyze:StoreBaseUrl`, время ожидания - в `Analyze:StoreTimeoutSeconds`.
+
+```bash
+dotnet run --project src/Analyze -- --Analyze:StoreTimeoutSeconds 10
+```
+
+### База отчётов
+
+Команды запускаются из корня репозитория по одной. По умолчанию Analyze использует SQLite с файлом `src/Analyze/reports.db`.
+
+```bash
+dotnet run --project src/Analyze
+dotnet run --project src/Analyze -- --Analyze:Provider DuckDb --Analyze:DatabasePathOrConnection reports.duckdb
+dotnet run --project src/Analyze -- --Analyze:Provider Postgres \
+  --Analyze:DatabasePathOrConnection "Host=127.0.0.1;Port=55432;Database=physbuild_reports;Username=$(id -un)"
+```
+
+Относительные пути SQLite и DuckDB отсчитываются от `src/Analyze`. Для примера с PostgreSQL подходит локальный сервер, запущенный в разделе Store. База отчётов создаётся командой `"$pg_install/bin/createdb" -h 127.0.0.1 -p 55432 physbuild_reports`.
