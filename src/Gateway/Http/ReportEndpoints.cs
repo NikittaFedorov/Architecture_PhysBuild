@@ -23,6 +23,30 @@ internal static class ReportEndpoints
         }
     }
 
+    public static async Task<IResult> RunAsync(
+        long submissionId, IHttpClientFactory factory, CancellationToken cancellationToken)
+    {
+        using var analyzeClient = factory.CreateClient("Analyze");
+        try
+        {
+            using var response = await analyzeClient.PostAsync($"/reports/{submissionId}", null, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return Results.NotFound(new { error = "Submission not found." });
+            }
+
+            response.EnsureSuccessStatusCode();
+            BuildReport report = await response.Content.ReadFromJsonAsync<BuildReport>(cancellationToken)
+                ?? throw new JsonException("Analyze returned no report.");
+            return Results.Ok(report);
+        }
+        catch (Exception error) when (UpstreamHttp.IsFailure(error, cancellationToken))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                detail: "Could not get the report from Analyze.");
+        }
+    }
+
     public static async Task<IResult> ListByAssignmentAsync(
         string assignmentId, IHttpClientFactory factory, CancellationToken cancellationToken)
     {

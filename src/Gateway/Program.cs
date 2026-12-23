@@ -38,6 +38,7 @@ app.MapGet("/health", async (IHttpClientFactory factory, CancellationToken cance
 });
 
 app.MapPost("/submissions", SubmissionEndpoints.UploadAsync);
+app.MapPost("/reports/{submissionId:long}", ReportEndpoints.RunAsync);
 app.MapGet("/reports/{submissionId:long}", ReportEndpoints.GetAsync);
 app.MapGet("/assignments", SubmissionEndpoints.ListAssignmentsAsync);
 app.MapGet("/assignments/{assignmentId}/reports", ReportEndpoints.ListByAssignmentAsync);

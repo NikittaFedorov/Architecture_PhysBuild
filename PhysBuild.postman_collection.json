@@ -1,0 +1,71 @@
+{
+  "info": {
+    "name": "ФизBuild Gateway",
+    "description": "Локальный API для сдачи работ и просмотра результатов проверки.\n\nGateway принимает файл, передаёт его в Store и запрашивает отчёт у Analyze. Store хранит файл и выдаёт номер сдачи. Analyze сохраняет результат проверки под этим номером.\n\n### Демонстрация\n\n1. Gateway, Store и Analyze запускаются по инструкции проекта. Запрос **Проверка здоровья** при рабочем запуске возвращает `200 OK`.\n2. В запросе **Отправить сдачу** во вкладке **Body** выбирается непустой файл в строке `file`. Новая сдача возвращает `201 Created` и отчёт.\n3. Повтор той же отправки возвращает `200 OK` с прежним `submissionId`. Если поменять имя или содержимое файла, Store создаст новую сдачу.\n4. Номер из ответа используется в переменной `submissionId` для запроса **Отчёт по сдаче**. Запрос **Сводка по заданию** показывает все сдачи для текущего `assignmentId`.\n\n### Переменные коллекции\n\n- `baseUrl` задаёт адрес Gateway, по умолчанию `http://127.0.0.1:10000`.\n- `studentId` и `assignmentId` задают студента и задание, по умолчанию `masha` и `lab-2`.\n- `submissionId` задаёт номер для запуска проверки и чтения отчёта, по умолчанию `1`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:10000" },
+    { "key": "studentId", "value": "masha" },
+    { "key": "assignmentId", "value": "lab-2" },
+    { "key": "submissionId", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "Проверка здоровья",
+      "request": {
+        "description": "Gateway вызывает `/health` у Store и Analyze и возвращает общий статус и массив `dependencies`.\n\n- `200 OK` означает, что оба сервиса ответили успешно.\n- `503 Service Unavailable` означает, что хотя бы один сервис не прошёл проверку. Поле `status` у зависимости показывает причину, например `unreachable` или `timeout`.",
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "Отправить сдачу",
+      "request": {
+        "description": "Принимает форму `multipart/form-data` с полями `studentId`, `assignmentId` и одним файлом в поле `file`. Файл выбирается локально во вкладке **Body**.\n\n- `201 Created`: создана новая сдача, ответ содержит `submissionId` и `report`.\n- `200 OK`: отчёт для повторной отправки. Студент, задание, имя и байты файла совпадают с уже сохранённой сдачей, поэтому номер остаётся прежним.\n- `400`, `413`, `415`: Store отклонил форму. В ответе есть причина.\n- `503` с `saved: true` и `submissionId`: Store сохранил файл, но отчёт недоступен. Когда Analyze снова работает, повтор той же формы вернёт отчёт по прежнему номеру. Если подтверждения от Store нет, Gateway сообщает, что результат сохранения неизвестен.\n\n`report.success: false` означает, что проверка завершилась отрицательным результатом. Например, приложенный файл оказался пустым.",
+        "method": "POST",
+        "url": "{{baseUrl}}/submissions",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "studentId", "type": "text", "value": "{{studentId}}" },
+            { "key": "assignmentId", "type": "text", "value": "{{assignmentId}}" },
+            { "key": "file", "type": "file", "src": [] }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Запустить проверку по номеру сдачи",
+      "request": {
+        "description": "Gateway запускает проверку для уже сохранённой сдачи. Номер задаётся переменной `submissionId`. Тело запроса пустое.\n\n- `200 OK`: отчёт создан или уже был сохранён. Повторный запуск возвращает тот же отчёт.\n- `404 Not Found`: Store не нашёл сдачу с таким номером.\n- `503 Service Unavailable`: Gateway не получил отчёт от Analyze.\n\nЭтот запрос подходит для сдачи, которая сохранилась во время сбоя Analyze. Файл повторно загружать не требуется.",
+        "method": "POST",
+        "url": "{{baseUrl}}/reports/{{submissionId}}"
+      }
+    },
+    {
+      "name": "Отчёт по сдаче",
+      "request": {
+        "description": "Читает сохранённый результат проверки через Analyze. `submissionId` берётся из ответа на отправку сдачи и задаётся в **Variables** коллекции.\n\n- `200 OK`: JSON с номером сдачи, `success`, `status` и пояснением в `details`.\n- `404 Not Found`: отчёта по этому номеру ещё нет.\n- `503 Service Unavailable`: Gateway не смог прочитать ответ Analyze.\n\nПример ответа:\n\n```json\n{\"submissionId\":1,\"success\":true,\"details\":\"The file is not empty.\",\"status\":\"passed\"}\n```",
+        "method": "GET",
+        "url": "{{baseUrl}}/reports/{{submissionId}}"
+      }
+    },
+    {
+      "name": "Список заданий",
+      "request": {
+        "description": "Gateway читает у Store список заданий, по которым уже есть сдачи. Каждое задание появляется в списке один раз, даже если по нему сдавали несколько студентов.\n\n`200 OK` возвращает массив строк, например `[\"lab-2\",\"lab-3\"]`. Пока сдач нет, возвращается `[]`. Если Store недоступен, ответ будет `503`.",
+        "method": "GET",
+        "url": "{{baseUrl}}/assignments"
+      }
+    },
+    {
+      "name": "Сводка по заданию",
+      "request": {
+        "description": "Gateway читает сдачи из Store для текущего `assignmentId` и запрашивает отчёт по каждой сдаче у Analyze.\n\n`200 OK` возвращает массив с номером сдачи, идентификатором студента и результатом проверки. `passed` и `failed` берутся из отчёта. Если Analyze ответил, что отчёта ещё нет, у сдачи статус `pending`. Если сдач по заданию нет, результатом будет `[]`. Если Gateway не смог получить данные от сервиса, возвращается `503`.\n\nПример ответа со сдачей, для которой отчёт ещё не появился:\n\n```json\n[\n  {\"submissionId\":2,\"studentId\":\"masha\",\"status\":\"pending\",\"success\":null,\"details\":null}\n]\n```",
+        "method": "GET",
+        "url": "{{baseUrl}}/assignments/{{assignmentId}}/reports"
+      }
+    }
+  ]
+}

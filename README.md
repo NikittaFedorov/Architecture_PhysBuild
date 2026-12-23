@@ -71,6 +71,10 @@ curl -i http://127.0.0.1:10000/health
   - `200 OK` - Store вернул прежний номер сдачи, отчёт готов. В обоих успешных ответах есть `submissionId` и `report`. Отчёт с `success: false` означает, что проверка завершилась отрицательным результатом.
   - Если Store отклоняет форму, Gateway возвращает его HTTP-статус и тело ошибки.
   - `503 Service Unavailable` - один из сервисов не завершил свою часть. Если Store подтвердил сохранение, ответ содержит `submissionId` и `saved: true`. Если Store не подтвердил сохранение, Gateway сообщает, что результат загрузки неизвестен.
+- **`POST /reports/{submissionId}`** - запускает проверку уже сохранённой сдачи по её номеру. Тело запроса пустое. Gateway передаёт номер в Analyze, который сам скачивает файл из Store.
+  - `200 OK` - новый или ранее сохранённый отчёт.
+  - `404 Not Found` - сдача с таким номером не найдена в Store.
+  - `503 Service Unavailable` - Gateway не получил отчёт от Analyze.
 - **`GET /reports/{submissionId}`** - читает отчёт по номеру сдачи из Analyze.
   - `200 OK` - отчёт с полями `submissionId`, `success`, `status` и `details`.
   - `404 Not Found` - отчёт по этой сдаче отсутствует.
@@ -118,6 +122,12 @@ curl -i http://127.0.0.1:10000/submissions \
 
 ### Отчёт и сводка
 
+Запуск проверки уже сохранённой сдачи №1:
+
+```bash
+curl -i -X POST http://127.0.0.1:10000/reports/1
+```
+
 Отчёт по сдаче №1:
 
 ```bash
@@ -143,6 +153,14 @@ curl -i http://127.0.0.1:10000/assignments/lab-2/reports
   {"submissionId":2,"studentId":"masha","status":"pending","success":null,"details":null}
 ]
 ```
+
+### Проверка через Postman
+
+1. Все три сервиса запущены по [инструкции выше](#запуск).
+2. В настольном Postman через **Import** загружается [PhysBuild.postman_collection.json](PhysBuild.postman_collection.json). Коллекция ФизBuild Gateway использует адрес `http://127.0.0.1:10000`. 
+3. В запросе **Отправить сдачу** во вкладке **Body - form-data** в строке `file` выбирается локальный непустой файл. Поля `studentId` и `assignmentId` уже заполнены.
+4. Первое нажатие **Send** для новой сдачи даёт `201 Created` с `submissionId` и отчётом. Повторное нажатие **Send** с тем же файлом и полями даёт `200 OK` с тем же `submissionId`.
+5. Для запроса **Отчёт по сдаче** в **Variables** коллекции используется `submissionId` из ответа. Запросы **Список заданий** и **Сводка по заданию** показывают сохранённую сдачу.
 
 ## Store
 
