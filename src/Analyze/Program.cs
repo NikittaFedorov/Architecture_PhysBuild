@@ -1,6 +1,7 @@
+using PhysBuild.Analyze.Application;
 using PhysBuild.Analyze.Http;
 using PhysBuild.Analyze.Storage;
-using PhysBuild.Analyze.Storage.Reports;
+using PhysBuild.Analyze.Store;
 
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration.GetSection("Analyze");
@@ -21,6 +22,8 @@ builder.Services.AddHttpClient("Store", client =>
 
 IReportRepository reports = ReportStorage.Open(config, builder.Environment.ContentRootPath);
 builder.Services.AddSingleton(reports);
+builder.Services.AddSingleton<IArtifactSource, StoreArtifactSource>();
+builder.Services.AddSingleton<AnalyzeSubmission>();
 
 var app = builder.Build();
 

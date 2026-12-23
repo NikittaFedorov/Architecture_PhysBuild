@@ -1,74 +1,41 @@
-using System.Net;
 using System.Text.Json;
+using PhysBuild.Gateway.Application;
+using PhysBuild.Gateway.Http.Clients;
 
 namespace PhysBuild.Gateway.Http;
 
 internal static class SubmissionEndpoints
 {
     public static async Task<IResult> UploadAsync(
-        HttpRequest request, IHttpClientFactory factory, CancellationToken cancellationToken)
+        HttpRequest request, SubmitWork useCase, CancellationToken cancellationToken)
     {
-        int statusCode;
-        long submissionId;
-
-        using var storeClient = factory.CreateClient("Store");
-        using var form = new StreamContent(request.Body);
-
-        if (request.ContentType is { } contentType)
-        {
-            form.Headers.TryAddWithoutValidation("Content-Type", contentType);
-        }
-
-        form.Headers.ContentLength = request.ContentLength;
+        SubmissionResult? result;
         try
         {
-            using var response = await storeClient.PostAsync("/submissions", form, cancellationToken);
-            statusCode = (int)response.StatusCode;
-
-            if (statusCode is >= 400 and < 500)
-            {
-                return await UpstreamHttp.ForwardErrorAsync(response, cancellationToken);
-            }
-
-            if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created))
-            {
-                return StoreUnavailable();
-            }
-
-            StoredSubmission? submission = await response.Content.ReadFromJsonAsync<StoredSubmission>(cancellationToken);
-            if (submission is null || submission.SubmissionId <= 0)
-            {
-                return StoreUnavailable();
-            }
-
-            submissionId = submission.SubmissionId;
+            var upload = new SubmissionUpload(request.Body, request.ContentType, request.ContentLength);
+            result = await useCase.ExecuteAsync(upload, cancellationToken);
         }
-        catch (Exception error) when (UpstreamHttp.IsFailure(error, cancellationToken))
+        catch (SubmissionRejectedException error)
         {
-            return StoreUnavailable();
+            return Results.Text(error.Body, error.ContentType, statusCode: error.StatusCode);
         }
 
-        using var analyzeClient = factory.CreateClient("Analyze");
-        try
+        if (result is null)
         {
-            using var response = await analyzeClient.PostAsync($"/reports/{submissionId}", null, cancellationToken);
-            if (response.StatusCode == HttpStatusCode.OK)
-            {
-                var report = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-                if (report.ValueKind == JsonValueKind.Object)
-                {
-                    return Results.Json(new { submissionId, report }, statusCode: statusCode);
-                }
-            }
-        }
-        catch (Exception error) when (UpstreamHttp.IsFailure(error, cancellationToken))
-        {
-            // Store already confirmed the submission, so the response below includes its ID.
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                detail: "Store did not confirm the submission. The same upload can be retried.");
         }
 
-        return Results.Json(
-            new { submissionId, saved = true, error = "Report is unavailable. The submission was saved." },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
+        long submissionId = result.SubmissionId;
+        if (result.Report is null)
+        {
+            return Results.Json(
+                new { submissionId, saved = true, error = "Report is unavailable. The submission was saved." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        int statusCode = result.Created ? StatusCodes.Status201Created : StatusCodes.Status200OK;
+        return Results.Json(new { submissionId, report = result.Report }, statusCode: statusCode);
     }
 
     public static async Task<IResult> ListAssignmentsAsync(
@@ -87,10 +54,4 @@ internal static class SubmissionEndpoints
                 detail: "Could not read the assignments from Store.");
         }
     }
-
-    private static IResult StoreUnavailable() =>
-        Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
-            detail: "Store did not confirm the submission. The same upload can be retried.");
-
-    private sealed record StoredSubmission(long SubmissionId);
 }

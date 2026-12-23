@@ -1,4 +1,6 @@
+using PhysBuild.Gateway.Application;
 using PhysBuild.Gateway.Http;
+using PhysBuild.Gateway.Http.Clients;
 
 var builder = WebApplication.CreateBuilder(args);
 string[] dependencies = ["Store", "Analyze"];
@@ -21,6 +23,10 @@ foreach (string service in dependencies)
         client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
     });
 }
+
+builder.Services.AddSingleton<ISubmissionStore, StoreSubmissionClient>();
+builder.Services.AddSingleton<ISubmissionAnalyzer, AnalyzeSubmissionClient>();
+builder.Services.AddSingleton<SubmitWork>();
 
 var app = builder.Build();
 

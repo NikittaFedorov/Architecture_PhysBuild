@@ -1,4 +1,4 @@
-namespace PhysBuild.Analyze.Storage.Reports;
+namespace PhysBuild.Analyze.Application;
 
 internal interface IReportRepository
 {

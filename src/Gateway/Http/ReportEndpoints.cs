@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using PhysBuild.Gateway.Application;
 
 namespace PhysBuild.Gateway.Http;
 
@@ -98,6 +99,5 @@ internal static class ReportEndpoints
     }
 
     private sealed record Submission(long SubmissionId, string StudentId);
-    private sealed record BuildReport(long SubmissionId, bool Success, string Details, string Status);
     private sealed record AssignmentReport(long SubmissionId, string StudentId, string Status, bool? Success, string? Details);
 }

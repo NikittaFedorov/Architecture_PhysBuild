@@ -2,6 +2,7 @@ using System.Data.Common;
 using DuckDB.NET.Data;
 using Microsoft.Data.Sqlite;
 using Npgsql;
+using PhysBuild.Analyze.Application;
 using PhysBuild.Analyze.Storage.Databases;
 using PhysBuild.Analyze.Storage.Reports;
 
