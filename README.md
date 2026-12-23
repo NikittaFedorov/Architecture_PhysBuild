@@ -59,6 +59,91 @@ dotnet run --project src/Gateway -- \
 curl -i http://127.0.0.1:10000/health
 ```
 
+## Gateway
+
+### API
+
+Базовый адрес - `http://127.0.0.1:10000`.
+
+- **`GET /health`** - проверяет Store и Analyze. Возвращает `200 OK`, если оба сервиса отвечают, и `503 Service Unavailable`, если хотя бы один не прошёл проверку.
+- **`POST /submissions`** - принимает форму `multipart/form-data` с полями `studentId`, `assignmentId` и `file`. Gateway передаёт форму в Store. Получив `submissionId`, он вызывает `POST /reports/{submissionId}` в Analyze и ждёт отчёт.
+  - `201 Created` - Store создал новую сдачу, отчёт готов.
+  - `200 OK` - Store вернул прежний номер сдачи, отчёт готов. В обоих успешных ответах есть `submissionId` и `report`. Отчёт с `success: false` означает, что проверка завершилась отрицательным результатом.
+  - Если Store отклоняет форму, Gateway возвращает его HTTP-статус и тело ошибки.
+  - `503 Service Unavailable` - один из сервисов не завершил свою часть. Если Store подтвердил сохранение, ответ содержит `submissionId` и `saved: true`. Если Store не подтвердил сохранение, Gateway сообщает, что результат загрузки неизвестен.
+- **`GET /reports/{submissionId}`** - читает отчёт по номеру сдачи из Analyze.
+  - `200 OK` - отчёт с полями `submissionId`, `success`, `status` и `details`.
+  - `404 Not Found` - отчёт по этой сдаче отсутствует.
+  - `503 Service Unavailable` - Gateway не смог прочитать ответ Analyze.
+- **`GET /assignments`** - возвращает список уникальных идентификаторов заданий, по которым в Store есть сдачи. Ответ `200 OK` содержит массив строк, например `["lab-2","lab-3"]`. Если сдач ещё нет, возвращается `[]`. Если Gateway не смог получить список из Store, возвращается `503 Service Unavailable`.
+- **`GET /assignments/{assignmentId}/reports`** - выдаёт сводку по заданию. Gateway берёт список сдач из Store и читает их отчёты из Analyze.
+  - `200 OK` - массив с одной записью на сдачу. Поля записи: `submissionId`, `studentId`, `status`, `success` и `details`. Если Analyze вернул `404` для сдачи, в сводке у неё статус `pending`, а `success` и `details` равны `null`. Для задания без сдач возвращается `[]`.
+  - `400 Bad Request` - Store отклонил некорректный `assignmentId`.
+  - `503 Service Unavailable` - Gateway не смог получить список сдач или прочитать отчёты.
+
+### Отправка и повтор
+
+```bash
+demo_dir=$(mktemp -d)
+printf 'Hello from PhysBuild\n' > "$demo_dir/work.txt"
+curl -i http://127.0.0.1:10000/submissions \
+  -F 'studentId=masha' \
+  -F 'assignmentId=lab-2' \
+  -F "file=@$demo_dir/work.txt"
+```
+
+Для новой сдачи с готовым отчётом ответ будет `201 Created`:
+
+```json
+{
+  "submissionId": 1,
+  "report": {
+    "submissionId": 1,
+    "success": true,
+    "details": "The file is not empty.",
+    "status": "passed"
+  }
+}
+```
+
+Повтор с тем же студентом, заданием, именем и байтами файла возвращает `200 OK` с тем же номером. Если Analyze выключен, файл сохраняется в Store и Gateway возвращает `503`:
+
+```json
+{
+  "submissionId": 1,
+  "saved": true,
+  "error": "Report is unavailable. The submission was saved."
+}
+```
+
+### Отчёт и сводка
+
+Отчёт по сдаче №1:
+
+```bash
+curl -i http://127.0.0.1:10000/reports/1
+```
+
+Список заданий, по которым есть сдачи:
+
+```bash
+curl -i http://127.0.0.1:10000/assignments
+```
+
+Сводка по заданию `lab-2`:
+
+```bash
+curl -i http://127.0.0.1:10000/assignments/lab-2/reports
+```
+
+Последний запрос возвращает массив сдач. Например, если по `lab-2` есть одна сдача №2 и отчёт по ней ещё не готов, тело ответа выглядит так:
+
+```json
+[
+  {"submissionId":2,"studentId":"masha","status":"pending","success":null,"details":null}
+]
+```
+
 ## Store
 
 Store принимает файлы сдач, хранит их с метаданными и отдаёт по `submissionId`.

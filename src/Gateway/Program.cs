@@ -1,3 +1,5 @@
+using PhysBuild.Gateway.Http;
+
 var builder = WebApplication.CreateBuilder(args);
 string[] dependencies = ["Store", "Analyze"];
 
@@ -34,6 +36,11 @@ app.MapGet("/health", async (IHttpClientFactory factory, CancellationToken cance
         new { service = "Gateway", status = healthy ? "ok" : "unhealthy", dependencies = checks },
         statusCode: healthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
 });
+
+app.MapPost("/submissions", SubmissionEndpoints.UploadAsync);
+app.MapGet("/reports/{submissionId:long}", ReportEndpoints.GetAsync);
+app.MapGet("/assignments", SubmissionEndpoints.ListAssignmentsAsync);
+app.MapGet("/assignments/{assignmentId}/reports", ReportEndpoints.ListByAssignmentAsync);
 
 app.Run();
 
